@@ -1,0 +1,21 @@
+{
+  "name": "pi-quiet-tools",
+  "version": "1.0.0",
+  "description": "Pi extension: one-line summaries for built-in tool output in collapsed mode",
+  "type": "module",
+  "main": "src/index.ts",
+  "keywords": ["pi", "extension", "quiet", "tools"],
+  "author": "Matthijs van Henten",
+  "license": "MIT",
+  "pi": {
+    "extensions": ["./src/index.ts"]
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "^0.74.0",
+    "typebox": "^1.1.24"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.2"
+  }
+}
