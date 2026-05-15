@@ -13,7 +13,6 @@ import type {
 	GrepToolDetails,
 	LsToolDetails,
 	ReadToolDetails,
-	ToolDefinition,
 	ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -33,22 +32,30 @@ import type { Component } from "@earendil-works/pi-tui";
  * Create a quiet renderer that shows a single-line summary when collapsed,
  * and delegates to the base renderer when expanded.
  */
-function quietRenderer(base: ToolDefinition) {
+function quietRenderer(baseTool: any, toolName: string) {
+	const baseRenderer = baseTool.renderResult;
+	
 	return function renderResult(
 		result: any,
 		options: ToolRenderResultOptions,
 		theme: Theme,
 		context: any
 	): Component {
+		// Handle partial results (tool still running) - show loading indicator
+		if (options.isPartial) {
+			const label = baseTool.label || toolName;
+			return new Text(theme.fg("warning", `${label}...`), 0, 0);
+		}
+
 		// If expanded and base has a renderer, delegate to it
-		if (options.expanded === true && base.renderResult) {
-			return base.renderResult(result, options, theme, context);
+		if (options.expanded === true && baseRenderer) {
+			return baseRenderer(result, options, theme, context);
 		}
 
 		// Otherwise, show single-line summary
 		const icon = result.isError ? "✗" : "✓";
 		const iconColor = result.isError ? "error" : "success";
-		const summary = generateSummary(base.name, result);
+		const summary = generateSummary(toolName, result);
 
 		return new Text(theme.fg(iconColor, icon) + " " + theme.fg("muted", summary), 0, 0);
 	};
@@ -66,46 +73,43 @@ function generateSummary(toolName: string, result: any): string {
 		case "bash": {
 			const bashDetails = details as BashToolDetails | undefined;
 			const lineCount = text.split("\n").filter((l: string) => l.trim()).length;
-			const duration = bashDetails?.duration ? `${(bashDetails.duration / 1000).toFixed(1)}s` : "";
 			
 			// Try to extract exit code from output
 			const exitMatch = text.match(/exit code: (\d+)/);
 			const exitCode = exitMatch ? parseInt(exitMatch[1], 10) : null;
 			
 			if (result.isError || (exitCode !== null && exitCode !== 0)) {
-				return `bash · ${exitCode !== null ? `exit ${exitCode}` : "error"}${duration ? ` · ${duration}` : ""}`;
+				return `bash · ${exitCode !== null ? `exit ${exitCode}` : "error"}`;
 			}
 			
 			const parts = ["bash"];
-			if (duration) parts.push(duration);
 			if (lineCount > 0) parts.push(`${lineCount} lines`);
+			if (bashDetails?.truncation?.truncated) parts.push("truncated");
 			return parts.join(" · ");
 		}
 
 		case "read": {
 			const readDetails = details as ReadToolDetails | undefined;
-			const path = readDetails?.path || "file";
 			const lineCount = text.split("\n").length;
-			const truncated = readDetails?.truncation?.truncated;
 			
 			if (content?.type === "image") {
-				return `read ${path} · image`;
+				return "read · image";
 			}
 			
-			return `read ${path} · ${lineCount} lines${truncated ? " (truncated)" : ""}`;
+			const parts = ["read", `${lineCount} lines`];
+			if (readDetails?.truncation?.truncated) parts.push("truncated");
+			return parts.join(" · ");
 		}
 
 		case "write": {
-			const path = details?.path || "file";
-			return `write ${path}`;
+			return "write · done";
 		}
 
 		case "edit": {
 			const editDetails = details as EditToolDetails | undefined;
-			const path = editDetails?.path || "file";
 			
 			if (!editDetails?.diff) {
-				return `edit ${path}`;
+				return "edit · done";
 			}
 			
 			// Count additions and removals from diff
@@ -117,25 +121,34 @@ function generateSummary(toolName: string, result: any): string {
 				if (line.startsWith("-") && !line.startsWith("---")) removals++;
 			}
 			
-			return `edit ${path} · +${additions} -${removals}`;
+			return `edit · +${additions} -${removals}`;
 		}
 
 		case "find": {
 			const findDetails = details as FindToolDetails | undefined;
-			const count = findDetails?.results?.length || 0;
-			return `find · ${count} result${count !== 1 ? "s" : ""}`;
+			// Count result lines in text output
+			const count = text ? text.trim().split("\n").filter((l: string) => l.trim()).length : 0;
+			const parts = [`find · ${count} result${count !== 1 ? "s" : ""}`];
+			if (findDetails?.resultLimitReached) parts.push("limited");
+			return parts.join(" · ");
 		}
 
 		case "grep": {
 			const grepDetails = details as GrepToolDetails | undefined;
-			const count = grepDetails?.matches?.length || 0;
-			return `grep · ${count} match${count !== 1 ? "es" : ""}`;
+			// Count match lines in text output
+			const count = text ? text.trim().split("\n").filter((l: string) => l.trim()).length : 0;
+			const parts = [`grep · ${count} match${count !== 1 ? "es" : ""}`];
+			if (grepDetails?.matchLimitReached) parts.push("limited");
+			return parts.join(" · ");
 		}
 
 		case "ls": {
 			const lsDetails = details as LsToolDetails | undefined;
-			const count = lsDetails?.entries?.length || 0;
-			return `ls · ${count} entr${count !== 1 ? "ies" : "y"}`;
+			// Count entry lines in text output
+			const count = text ? text.trim().split("\n").filter((l: string) => l.trim()).length : 0;
+			const parts = [`ls · ${count} entr${count !== 1 ? "ies" : "y"}`];
+			if (lsDetails?.entryLimitReached) parts.push("limited");
+			return parts.join(" · ");
 		}
 
 		default:
@@ -157,37 +170,37 @@ export default function (pi: ExtensionAPI) {
 		// Register decorated tools
 		pi.registerTool({
 			...bashBase,
-			renderResult: quietRenderer(bashBase),
+			renderResult: quietRenderer(bashBase, "bash"),
 		});
 
 		pi.registerTool({
 			...readBase,
-			renderResult: quietRenderer(readBase),
+			renderResult: quietRenderer(readBase, "read"),
 		});
 
 		pi.registerTool({
 			...writeBase,
-			renderResult: quietRenderer(writeBase),
+			renderResult: quietRenderer(writeBase, "write"),
 		});
 
 		pi.registerTool({
 			...editBase,
-			renderResult: quietRenderer(editBase),
+			renderResult: quietRenderer(editBase, "edit"),
 		});
 
 		pi.registerTool({
 			...findBase,
-			renderResult: quietRenderer(findBase),
+			renderResult: quietRenderer(findBase, "find"),
 		});
 
 		pi.registerTool({
 			...grepBase,
-			renderResult: quietRenderer(grepBase),
+			renderResult: quietRenderer(grepBase, "grep"),
 		});
 
 		pi.registerTool({
 			...lsBase,
-			renderResult: quietRenderer(lsBase),
+			renderResult: quietRenderer(lsBase, "ls"),
 		});
 	});
 
