@@ -32,7 +32,11 @@ import type { Component } from "@earendil-works/pi-tui";
  * Create a quiet renderer that shows a single-line summary when collapsed,
  * and delegates to the base renderer when expanded.
  */
-function quietRenderer(baseTool: any, toolName: string) {
+function quietRenderer(
+	baseTool: any,
+	toolName: string,
+	colorize?: (s: string, theme: Theme) => string
+) {
 	const baseRenderer = baseTool.renderResult;
 	
 	return function renderResult(
@@ -56,8 +60,9 @@ function quietRenderer(baseTool: any, toolName: string) {
 		const icon = result.isError ? "✗" : "✓";
 		const iconColor = result.isError ? "error" : "success";
 		const summary = generateSummary(toolName, result);
+		const summaryText = colorize ? colorize(summary, theme) : theme.fg("muted", summary);
 
-		return new Text(theme.fg(iconColor, icon) + " " + theme.fg("muted", summary), 0, 0);
+		return new Text(theme.fg(iconColor, icon) + " " + summaryText, 0, 0);
 	};
 }
 
@@ -170,36 +175,53 @@ export default function (pi: ExtensionAPI) {
 		// Register decorated tools
 		pi.registerTool({
 			...bashBase,
+			renderCall: (args: any, theme: Theme) => new Text(theme.fg("success", "bash"), 0, 0),
 			renderResult: quietRenderer(bashBase, "bash"),
 		});
 
 		pi.registerTool({
 			...readBase,
+			renderCall: (args: any, theme: Theme) => new Text(theme.fg("success", "read"), 0, 0),
 			renderResult: quietRenderer(readBase, "read"),
 		});
 
 		pi.registerTool({
 			...writeBase,
+			renderCall: (args: any, theme: Theme) => new Text(theme.fg("success", "write"), 0, 0),
 			renderResult: quietRenderer(writeBase, "write"),
 		});
 
 		pi.registerTool({
 			...editBase,
-			renderResult: quietRenderer(editBase, "edit"),
+			renderResult: quietRenderer(editBase, "edit", (s, t) => {
+				const parts = s.split(" ");
+				let out = t.fg("muted", parts[0] + " ");
+				for (let i = 1; i < parts.length; i++) {
+					const p = parts[i];
+					if (p.startsWith("+")) out += t.fg("success", p);
+					else if (p.startsWith("-")) out += t.fg("error", p);
+					else out += t.fg("muted", p);
+					if (i < parts.length - 1) out += " ";
+				}
+				return out;
+			}),
 		});
 
 		pi.registerTool({
 			...findBase,
+			renderCall: (args: any, theme: Theme) => new Text(theme.fg("success", "find"), 0, 0),
 			renderResult: quietRenderer(findBase, "find"),
 		});
 
 		pi.registerTool({
 			...grepBase,
+			renderCall: (args: any, theme: Theme) => new Text(theme.fg("success", "grep"), 0, 0),
 			renderResult: quietRenderer(grepBase, "grep"),
 		});
 
 		pi.registerTool({
 			...lsBase,
+			renderCall: (args: any, theme: Theme) => new Text(theme.fg("success", "ls"), 0, 0),
 			renderResult: quietRenderer(lsBase, "ls"),
 		});
 	});
